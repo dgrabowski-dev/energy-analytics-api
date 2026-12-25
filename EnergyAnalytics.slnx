@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Energy.Analytics/Energy.Analytics.csproj" />
+    <Project Path="src/Energy.Data/Energy.Data.csproj" />
+    <Project Path="src/Energy.Web/Energy.Web.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Energy.Import/Energy.Import.csproj" />
+    <Project Path="tools/Energy.LoadTest/Energy.LoadTest.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Energy.Analytics.Tests/Energy.Analytics.Tests.csproj" />
+    <Project Path="tests/Energy.Data.Tests/Energy.Data.Tests.csproj" />
+    <Project Path="tests/Energy.IntegrationTests/Energy.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

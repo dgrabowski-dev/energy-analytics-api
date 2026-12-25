@@ -1,0 +1,76 @@
+@* Grouped columns as server-side SVG: at most 24px wide, 4px rounded tops, square at the baseline, 2px gaps. *@
+@{
+    const double Left = 48, Right = 12, Top = 12, Bottom = 28, Gap = 2, Radius = 4;
+    var plotWidth = Width - Left - Right;
+    var plotHeight = Height - Top - Bottom;
+    var count = Labels.Count;
+    var (max, step) = ChartScale.Nice(Series.SelectMany(s => s.Values).DefaultIfEmpty(0).Max());
+    var band = count == 0 ? plotWidth : plotWidth / count;
+    var barWidth = Math.Min(24, ((band * 0.7) - (Gap * (Series.Count - 1))) / Series.Count);
+    var groupWidth = (barWidth * Series.Count) + (Gap * (Series.Count - 1));
+    double Y(double v) => Top + plotHeight - (Math.Max(0, v) / max * plotHeight);
+    string Bar(double x, double v)
+    {
+        var y = Y(v);
+        var baseline = Top + plotHeight;
+        var r = Math.Min(Radius, Math.Min(barWidth / 2, baseline - y));
+        return FormattableString.Invariant($"M{x:0.##},{baseline:0.##} V{y + r:0.##} Q{x:0.##},{y:0.##} {x + r:0.##},{y:0.##} H{x + barWidth - r:0.##} Q{x + barWidth:0.##},{y:0.##} {x + barWidth:0.##},{y + r:0.##} V{baseline:0.##} Z");
+    }
+    var uk = CultureInfo.GetCultureInfo("en-GB");
+}
+<figure class="chart">
+    <figcaption>@Title <span class="unit">(@Unit)</span></figcaption>
+    @if (Series.Count > 1)
+    {
+        <ul class="legend">
+            @foreach (var s in Series)
+            {
+                <li><span class="swatch series-@s.Slot"></span>@s.Name</li>
+            }
+        </ul>
+    }
+    <svg viewBox="0 0 @Width @Height" role="img" aria-label="@Title">
+        @for (var v = 0.0; v <= max + (step / 2); v += step)
+        {
+            <line class="grid" x1="@Left" x2="@(Left + plotWidth)" y1="@Y(v)" y2="@Y(v)" />
+            <g><text class="tick" x="@(Left - 6)" y="@(Y(v) + 4)" text-anchor="end">@ChartScale.Axis(v)</text></g>
+        }
+        @for (var i = 0; i < count; i++)
+        {
+            var index = i;
+            var start = Left + (index * band) + ((band - groupWidth) / 2);
+            <g class="hit">
+                <rect x="@(Left + (index * band))" y="@Top" width="@band" height="@plotHeight" />
+                @for (var s = 0; s < Series.Count; s++)
+                {
+                    <path class="bar series-@Series[s].Slot" d="@Bar(start + (s * (barWidth + Gap)), Series[s].Values[index])" />
+                }
+                <title>@Labels[index]: @string.Join(", ", Series.Select(s => $"{s.Name} {s.Values[index].ToString("N0", uk)} {Unit}"))</title>
+            </g>
+            <g><text class="tick" x="@(Left + (index * band) + (band / 2))" y="@(Height - 8)" text-anchor="middle">@Labels[index]</text></g>
+        }
+    </svg>
+    <details class="table-view">
+        <summary>Show as table</summary>
+        <table>
+            <thead><tr><th>@XHeading</th>@foreach (var s in Series){<th class="num">@s.Name (@Unit)</th>}</tr></thead>
+            <tbody>
+                @for (var i = 0; i < count; i++)
+                {
+                    var index = i;
+                    <tr><td>@Labels[index]</td>@foreach (var s in Series){<td class="num">@s.Values[index].ToString("N0", uk)</td>}</tr>
+                }
+            </tbody>
+        </table>
+    </details>
+</figure>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<string> Labels { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSeries> Series { get; set; } = [];
+    [Parameter] public string Unit { get; set; } = "kWh";
+    [Parameter] public string XHeading { get; set; } = "";
+    [Parameter] public double Width { get; set; } = 720;
+    [Parameter] public double Height { get; set; } = 240;
+}

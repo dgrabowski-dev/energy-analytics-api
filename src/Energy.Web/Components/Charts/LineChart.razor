@@ -1,0 +1,77 @@
+@* A line chart drawn as server-side SVG. Identity comes from the legend (two or more series) or the title (one). Hover shows a crosshair and every series' value (CSS only, no JavaScript). *@
+@{
+    const double Left = 48, Right = 12, Top = 12, Bottom = 28;
+    var plotWidth = Width - Left - Right;
+    var plotHeight = Height - Top - Bottom;
+    var count = Labels.Count;
+    var (max, step) = ChartScale.Nice(Series.SelectMany(s => s.Values).DefaultIfEmpty(0).Max());
+    double X(int i) => Left + (count <= 1 ? plotWidth / 2 : i * plotWidth / (count - 1));
+    double Y(double v) => Top + plotHeight - (v / max * plotHeight);
+    var labelEvery = Math.Max(1, (int)Math.Ceiling(count / 8.0));
+    var slotWidth = count <= 1 ? plotWidth : plotWidth / (count - 1);
+}
+<figure class="chart">
+    <figcaption>@Title <span class="unit">(@Unit)</span></figcaption>
+    @if (Series.Count > 1)
+    {
+        <ul class="legend">
+            @foreach (var s in Series)
+            {
+                <li><span class="swatch series-@s.Slot"></span>@s.Name</li>
+            }
+        </ul>
+    }
+    <svg viewBox="0 0 @Width @Height" role="img" aria-label="@Title">
+        @for (var v = 0.0; v <= max + (step / 2); v += step)
+        {
+            <line class="grid" x1="@Left" x2="@(Left + plotWidth)" y1="@Y(v)" y2="@Y(v)" />
+            <g><text class="tick" x="@(Left - 6)" y="@(Y(v) + 4)" text-anchor="end">@ChartScale.Axis(v)</text></g>
+        }
+        @for (var i = 0; i < count; i += labelEvery)
+        {
+            <g><text class="tick" x="@X(i)" y="@(Height - 8)" text-anchor="middle">@Labels[i]</text></g>
+        }
+
+        @foreach (var s in Series)
+        {
+            <polyline class="line series-@s.Slot" points="@string.Join(" ", s.Values.Select((v, i) => FormattableString.Invariant($"{X(i):0.#},{Y(v):0.#}")))" />
+        }
+
+        @for (var i = 0; i < count; i++)
+        {
+            var index = i;
+            <g class="hit">
+                <rect x="@(X(index) - (slotWidth / 2))" y="@Top" width="@slotWidth" height="@plotHeight" />
+                <line class="crosshair" x1="@X(index)" x2="@X(index)" y1="@Top" y2="@(Top + plotHeight)" />
+                @foreach (var s in Series)
+                {
+                    <circle class="dot series-@s.Slot" cx="@X(index)" cy="@Y(s.Values[index])" r="4" />
+                }
+                <title>@Labels[index]: @string.Join(", ", Series.Select(s => $"{s.Name} {s.Values[index].ToString("N1", CultureInfo.GetCultureInfo("en-GB"))} {Unit}"))</title>
+            </g>
+        }
+    </svg>
+    <details class="table-view">
+        <summary>Show as table</summary>
+        <table>
+            <thead><tr><th>@XHeading</th>@foreach (var s in Series){<th class="num">@s.Name (@Unit)</th>}</tr></thead>
+            <tbody>
+                @for (var i = 0; i < count; i++)
+                {
+                    var index = i;
+                    <tr><td>@Labels[index]</td>@foreach (var s in Series){<td class="num">@s.Values[index].ToString("N1", CultureInfo.GetCultureInfo("en-GB"))</td>}</tr>
+                }
+            </tbody>
+        </table>
+    </details>
+</figure>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<string> Labels { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSeries> Series { get; set; } = [];
+    [Parameter] public string Unit { get; set; } = "kWh";
+    [Parameter] public string XHeading { get; set; } = "";
+    [Parameter] public double Width { get; set; } = 720;
+    [Parameter] public double Height { get; set; } = 260;
+}

@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Energy analysis methods. No dependencies, so every calculation is unit-tested with known answers. -->
+</Project>

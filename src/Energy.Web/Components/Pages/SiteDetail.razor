@@ -1,0 +1,99 @@
+@page "/sites/{SiteId:int}"
+@inject IUsageReports Reports
+@inject Microsoft.Extensions.Options.IOptions<ReportOptions> Options
+
+<PageTitle>@(report?.Site.Name ?? "Site") · Energy analytics</PageTitle>
+
+<p><a href="/">← Portfolio</a></p>
+
+@if (error is not null)
+{
+    <p class="notice">@error</p>
+}
+else if (report is null)
+{
+    <h1>Site not found</h1>
+}
+else
+{
+    var usage = report.Usage;
+    <h1>@report.Site.Name</h1>
+    <p class="lede">@report.Site.PrimaryUse · @(report.Site.FloorAreaM2 is { } area ? $"{Format.Number(area)} m² · " : "")open @string.Join(", ", report.Site.Schedule().OpenDays.Order().Select(d => d.ToString()[..3])) @report.Site.Opens–@report.Site.Closes · @report.Site.TimeZoneId</p>
+
+    <PeriodForm Period="report.Period" Action="@($"/sites/{SiteId}")" />
+
+    <section class="tiles">
+        <div class="tile"><span class="label">Energy used</span><span class="value">@Format.Kwh(usage.TotalKwh)</span><span class="sub">@usage.CompleteDays complete days@(usage.IncompleteDays > 0 ? $", {usage.IncompleteDays} with gaps" : "")</span></div>
+        <div class="tile"><span class="label">Baseload</span><span class="value">@Format.Kw(usage.BaseloadKw)</span><span class="sub">@Format.Percent(usage.BaseloadShare) of all use is always on</span></div>
+        <div class="tile"><span class="label">Out of hours</span><span class="value">@Format.Percent(usage.OutOfHoursShare)</span><span class="sub">of all use</span></div>
+        <div class="tile"><span class="label">Wasted out of hours</span><span class="value">@Format.Kwh(usage.ExcessOutOfHoursKwh)</span><span class="sub">about @Format.Gbp(report.ExcessOutOfHoursCostGbp)</span></div>
+    </section>
+
+    <LineChart Title="Energy used each day" Unit="kWh" XHeading="Date"
+               Labels="@usage.Days.Select(d => d.Date.ToString("d MMM", CultureInfo.GetCultureInfo("en-GB"))).ToList()"
+               Series="@([new ChartSeries("Daily use", 1, usage.Days.Select(d => d.Kwh).ToList())])" />
+
+    <LineChart Title="Average demand by hour of day" Unit="kW" XHeading="Hour" Height="240"
+               Labels="@Enumerable.Range(0, 24).Select(h => $"{h:00}:00").ToList()"
+               Series="@([new ChartSeries("Open days", 1, report.Profile.OpenDayKw), new ChartSeries("Closed days", 2, report.Profile.ClosedDayKw)])" />
+    <p class="note">A flat line well above zero overnight is baseload. A shoulder after closing time is usually equipment or lighting left on.</p>
+
+    <h2>Compared with the previous @report.Period.Days days, adjusted for weather</h2>
+    @if (normalised is null)
+    {
+        <p class="notice">@normalisedError</p>
+    }
+    else
+    {
+        <section class="tiles">
+            <div class="tile"><span class="label">Change after weather adjustment</span><span class="value">@Format.SignedPercent(normalised.DifferencePercent)</span><span class="sub">@Format.Kwh(Math.Abs(normalised.DifferenceKwh)) @(normalised.DifferenceKwh <= 0 ? "less" : "more") than the baseline predicts</span></div>
+            <div class="tile"><span class="label">Model fit</span><span class="value">R² @Format.Number(normalised.RSquared, "N2")</span><span class="sub">CV(RMSE) @Format.Percent(normalised.CvRmse) · @(normalised.ModelIsReliable ? "reliable" : "too weak to rely on")</span></div>
+            <div class="tile"><span class="label">Heating sensitivity</span><span class="value">@Format.Number(normalised.KwhPerHeatingDegreeDay, "N0") kWh</span><span class="sub">per heating degree day</span></div>
+        </section>
+        <ColumnChart Title="Actual use against what the baseline model expected" Unit="kWh" XHeading="Month"
+                     Labels="@normalised.Months.Select(m => new DateOnly(m.Year, m.Month, 1).ToString("MMM yy", CultureInfo.GetCultureInfo("en-GB"))).ToList()"
+                     Series="@([new ChartSeries("Actual", 1, normalised.Months.Select(m => m.ActualKwh).ToList()), new ChartSeries("Expected", 2, normalised.Months.Select(m => m.ExpectedKwh).ToList())])" />
+    }
+}
+
+@code {
+    [Parameter] public int SiteId { get; set; }
+    [SupplyParameterFromQuery] public DateOnly? From { get; set; }
+    [SupplyParameterFromQuery] public DateOnly? To { get; set; }
+
+    private SiteUsageReport? report;
+    private WeatherNormalisedReport? normalised;
+    private string? error;
+    private string? normalisedError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var period = (From, To) is ({ } from, { } to) ? new Period(from, to) : (await Reports.GetCoverageAsync(CancellationToken.None)).LatestYear;
+        if (period is null)
+        {
+            error = "No readings yet.";
+            return;
+        }
+
+        if (!Period.TryCreate(period.From, period.To, Options.Value.MaxPeriodDays, out period, out error))
+        {
+            return;
+        }
+
+        report = await Reports.GetSiteUsageAsync(SiteId, period, CancellationToken.None);
+        if (report is null)
+        {
+            return;
+        }
+
+        var baseline = new Period(period.From.AddDays(-period.Days), period.From);
+        try
+        {
+            normalised = await Reports.GetWeatherNormalisedAsync(SiteId, baseline, period, CancellationToken.None);
+        }
+        catch (InsufficientDataException ex)
+        {
+            normalisedError = ex.Message;
+        }
+    }
+}

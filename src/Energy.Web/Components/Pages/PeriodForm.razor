@@ -1,0 +1,11 @@
+@* A plain GET form, so the period lives in the URL and every view can be bookmarked or shared. *@
+<form class="period" method="get" action="@Action">
+    <label>From <input type="date" name="from" value="@Format.Iso(Period.From)" /></label>
+    <label>To (exclusive) <input type="date" name="to" value="@Format.Iso(Period.To)" /></label>
+    <button type="submit">Update</button>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public Period Period { get; set; } = default!;
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+}

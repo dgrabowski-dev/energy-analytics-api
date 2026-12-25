@@ -1,0 +1,80 @@
+@page "/"
+@inject IUsageReports Reports
+@inject Microsoft.Extensions.Options.IOptions<ReportOptions> Options
+
+<PageTitle>Portfolio · Energy analytics</PageTitle>
+
+<h1>Where is energy wasted out of hours?</h1>
+<p class="lede">Each site's out-of-hours use above its always-on baseload: equipment, lighting or heating left running when the building is closed. Highest first, because that is usually the cheapest saving.</p>
+
+@if (error is not null)
+{
+    <p class="notice">@error</p>
+}
+else if (report is null)
+{
+    <p class="notice">No readings yet. Run the importer (see the README) to load the synthetic portfolio or BDG2 data.</p>
+}
+else
+{
+    <PeriodForm Period="report.Period" Action="/" />
+
+    <section class="tiles">
+        <div class="tile"><span class="label">Energy used</span><span class="value">@Format.Kwh(report.TotalKwh)</span></div>
+        <div class="tile"><span class="label">Wasted out of hours</span><span class="value">@Format.Kwh(report.TotalExcessOutOfHoursKwh)</span><span class="sub">@Format.Percent(report.TotalKwh == 0 ? 0 : report.TotalExcessOutOfHoursKwh / report.TotalKwh) of all use</span></div>
+        <div class="tile"><span class="label">Estimated cost of waste</span><span class="value">@Format.Gbp(report.TotalExcessOutOfHoursCostGbp)</span><span class="sub">at @Format.Number(report.UnitRatePencePerKwh, "N1")p/kWh (illustrative)</span></div>
+        <div class="tile"><span class="label">Sites</span><span class="value">@report.Sites.Count</span></div>
+    </section>
+
+    var largest = report.Sites.Select(s => s.ExcessOutOfHoursKwh).DefaultIfEmpty(0).Max();
+    <table class="ranking">
+        <thead>
+            <tr>
+                <th>Site</th><th>Use</th><th class="num">Energy</th><th class="num">kWh/m²</th><th class="num">Baseload</th>
+                <th class="num">Out of hours</th><th>Wasted out of hours</th><th class="num">Cost</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var site in report.Sites)
+            {
+                <tr>
+                    <td><a href="@($"/sites/{site.SiteId}?from={Format.Iso(report.Period.From)}&to={Format.Iso(report.Period.To)}")">@site.Name</a><span class="code">@site.Code</span></td>
+                    <td>@site.PrimaryUse</td>
+                    <td class="num">@Format.Kwh(site.TotalKwh)</td>
+                    <td class="num">@(site.KwhPerM2 is { } intensity ? Format.Number(intensity) : "–")</td>
+                    <td class="num">@Format.Kw(site.BaseloadKw)</td>
+                    <td class="num">@Format.Percent(site.OutOfHoursShare)</td>
+                    <td><div class="meter-cell">
+                        <span class="meter"><span class="fill series-1" style="width:@((largest == 0 ? 0 : site.ExcessOutOfHoursKwh / largest * 100).ToString("0.#", CultureInfo.InvariantCulture))%"></span></span>
+                        <span class="meter-value">@Format.Kwh(site.ExcessOutOfHoursKwh)</span>
+                    </div></td>
+                    <td class="num">@Format.Gbp(site.ExcessOutOfHoursCostGbp)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [SupplyParameterFromQuery] public DateOnly? From { get; set; }
+    [SupplyParameterFromQuery] public DateOnly? To { get; set; }
+
+    private PortfolioReport? report;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var period = (From, To) is ({ } from, { } to) ? new Period(from, to) : (await Reports.GetCoverageAsync(CancellationToken.None)).LatestYear;
+        if (period is null)
+        {
+            return;
+        }
+
+        if (!Period.TryCreate(period.From, period.To, Options.Value.MaxPeriodDays, out period, out error))
+        {
+            return;
+        }
+
+        report = await Reports.GetPortfolioAsync(period, CancellationToken.None);
+    }
+}
