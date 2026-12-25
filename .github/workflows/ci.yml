@@ -30,12 +30,12 @@ jobs:
 
       - name: Unit tests
         run: |
-          dotnet test tests/Energy.Analytics.Tests --configuration Release --no-build
-          dotnet test tests/Energy.Data.Tests --configuration Release --no-build
+          dotnet test --project tests/Energy.Analytics.Tests --configuration Release --no-build
+          dotnet test --project tests/Energy.Data.Tests --configuration Release --no-build
 
       # Starts SQL Server in Docker (Testcontainers), applies the migrations and loads 20 synthetic sites.
       - name: Integration tests
-        run: dotnet test tests/Energy.IntegrationTests --configuration Release --no-build
+        run: dotnet test --project tests/Energy.IntegrationTests --configuration Release --no-build
 
       - name: Check for vulnerable packages
         run: |
